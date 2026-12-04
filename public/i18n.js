@@ -4,7 +4,7 @@ const en = {
   'nav.services': 'Services', 'nav.packs': 'Packages', 'nav.about': 'About us', 'nav.faq': 'FAQ',
   'cta.book': 'Book a cleaning', 'cta.quote': 'Get a quote',
   'hero.h1': 'Professional cleaning in <em>Santo Domingo</em>',
-  'hero.lead': 'Homes, Airbnb, offices and buildings. Book online Monday to Saturday, 7:00 AM to 7:00 PM, and we confirm on the spot; your quote arrives on WhatsApp.',
+  'hero.lead': 'Homes, Airbnb, offices and buildings. Book online Monday to Saturday, 7:00 AM to 7:00 PM, even for the same day, and we confirm on the spot; your quote arrives on WhatsApp.',
   'svc.h2': 'Cleaning and maintenance services', 'svc.lead': 'Nine main services for homes, rentals, businesses and buildings, and we do more: if you do not see what you need, ask us on WhatsApp. Hover each one to see the work.',
   'svc.1n': 'Residential', 'svc.1p': 'Bedrooms, bathrooms, kitchen and living room: dust, floors, surfaces and trash.',
   'svc.2n': 'Airbnb and rentals', 'svc.2p': 'Fresh sheets and towels, restocking and handover photos between guests.',
