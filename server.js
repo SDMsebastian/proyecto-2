@@ -6,7 +6,7 @@ import { hashPassword, checkPassword, makeSession, readSession, cookieOpts, rate
 import { notifyCustomer, notifyAdmin, sendReminders, googleReviews, waLink, messages } from './notify.js';
 
 const PROPERTY_TYPES = ['residencial', 'airbnb', 'oficina', 'comercio', 'area_publica'];
-const SERVICES = ['general', 'profunda', 'airbnb', 'post_obra', 'ventanas', 'aire', 'mantenimiento'];
+const SERVICES = ['general', 'profunda', 'airbnb', 'post_obra', 'ventanas', 'aire', 'mantenimiento', 'muebles'];
 const BOOK_AHEAD_DAYS = 60;
 
 // Today in Santo Domingo (UTC-4 all year).
