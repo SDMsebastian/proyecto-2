@@ -9,7 +9,7 @@ const ACTIVE = "('pendiente','confirmado','en_proceso')"; // statuses that hold 
 const ID = 'id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY';
 const CREATED = "created_at TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')";
 
-export async function openDb(schema = 'aura') {
+export async function openDb(schema = 'aura_2') {
   if (!process.env.DATABASE_URL) throw new Error('Falta DATABASE_URL en .env.');
   const db = new pg.Pool({
     connectionString: process.env.DATABASE_URL, ssl: { ca: readFileSync(new URL('./supabase-ca.crt', import.meta.url)) },

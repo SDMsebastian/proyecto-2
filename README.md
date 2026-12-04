@@ -5,7 +5,7 @@ Es la segunda versión del diseño: mismos datos, reservas y panel que «Proyect
 
 ## Arrancar
 
-Necesita Node.js 22.13 o superior y un proyecto de Supabase. Las tablas se crean solas al arrancar, en el esquema privado `aura`.
+Necesita Node.js 22.13 o superior y un proyecto de Supabase. Las tablas se crean solas al arrancar, en el esquema privado `aura_2`.
 
 ```powershell
 npm install
