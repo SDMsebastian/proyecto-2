@@ -13,13 +13,14 @@ dateEl.max = sdDay(60);
 
 // No server (the static copy on GitHub Pages): every slot is offered and the booking goes out by WhatsApp.
 let noServer = false;
-const SLOTS = ['08:00', '11:00', '14:00'];
+const SLOTS = Array.from({ length: 13 }, (_, i) => `${String(7 + i).padStart(2, '0')}:00`); // 07:00 to 19:00, every hour
+const ampm = time => { const h = Number(time.slice(0, 2)); return `${String(h % 12 || 12).padStart(2, '0')}:${time.slice(3, 5)} ${h < 12 ? 'AM' : 'PM'}`; };
 function bookByWhatsApp(data) {
   const pick = name => form.elements[name].selectedOptions?.[0]?.text || data[name];
   const lines = [t('Hola, quiero reservar una limpieza:', 'Hi, I would like to book a cleaning:'),
     `${t('Nombre', 'Name')}: ${data.name}`, `WhatsApp: ${data.phone}`, `Email: ${data.email}`,
     `${t('Servicio', 'Service')}: ${pick('service')}`, `${t('Propiedad', 'Property')}: ${pick('property_type')} · ${data.rooms} ${t('hab.', 'rooms')} · ${data.bathrooms} ${t('baños', 'baths')}`,
-    `${t('Fecha', 'Date')}: ${data.date} ${data.time}`, `${t('Dirección', 'Address')}: ${data.address}`];
+    `${t('Fecha', 'Date')}: ${data.date} ${ampm(data.time)}`, `${t('Dirección', 'Address')}: ${data.address}`];
   if (data.notes) lines.push(`${t('Notas', 'Notes')}: ${data.notes}`);
   const url = 'https://wa.me/18296199555?text=' + encodeURIComponent(lines.join('\n'));
   if (!window.open(url, '_blank', 'noopener')) location.href = url;
@@ -39,11 +40,11 @@ async function loadSlots() {
     timeEl.innerHTML = '';
     if (!slots.length) return add('', t('Ese día no está disponible', 'That day is not available'));
     add('', slots.some(s => s.free) ? t('Elige una hora', 'Choose a time') : t('Día completo: elige otro', 'Fully booked: pick another day'));
-    for (const s of slots) add(s.time, s.free ? s.time : `${s.time} — ${t('ocupado', 'taken')}`, !s.free);
+    for (const s of slots) add(s.time, s.free ? ampm(s.time) : `${ampm(s.time)} — ${t('ocupado', 'taken')}`, !s.free);
   } catch {
     noServer = true; timeEl.innerHTML = '';
     add('', t('Elige una hora', 'Choose a time'));
-    for (const time of SLOTS) add(time, time, false);
+    for (const time of SLOTS) add(time, ampm(time), false);
   }
 }
 dateEl.addEventListener('change', loadSlots);
