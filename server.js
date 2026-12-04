@@ -2,7 +2,7 @@ import express from 'express';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { openDb, availability, createBooking, getBooking, listBookings, assignEmployee, deleteEmployee, slotPassed, SLOTS, STATUSES } from './db.js';
-import { hashPassword, checkPassword, makeSession, readSession, cookieOpts, rateLimit, securityHeaders } from './security.js';
+import { hashPassword, checkPassword, makeSession, readSession, passStamp, DUMMY_HASH, cookieOpts, rateLimit, securityHeaders } from './security.js';
 import { notifyCustomer, notifyAdmin, sendReminders, googleReviews, waLink, messages } from './notify.js';
 
 const PROPERTY_TYPES = ['residencial', 'airbnb', 'oficina', 'comercio', 'area_publica'];
@@ -36,7 +36,8 @@ export function validateBooking(body, now) {
   };
   if (b.date && b.time && slotPassed(b.date, b.time, now)) b.time = null; // same day: only hours not yet started
   if (b.phone && !/^\+?[0-9 ()-]{10,20}$/.test(b.phone)) b.phone = null;
-  if (b.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email)) b.email = null;
+  // one plain address: no commas, quotes or brackets that a mailer could read as several recipients
+  if (b.email && !/^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/.test(b.email)) b.email = null;
   for (const k of ['name', 'phone', 'email', 'address', 'property_type', 'service', 'rooms', 'bathrooms', 'date', 'time']) if (b[k] == null) errors.push(k);
   if (!(body.consent === true || body.consent === 'on')) errors.push('consent');
   return { b, errors };
@@ -48,9 +49,10 @@ export function createApp(db, { secret = process.env.SESSION_SECRET || randomByt
   if (process.env.TRUST_PROXY) app.set('trust proxy', 1);
   app.use(securityHeaders);
   app.use(express.json({ limit: '10kb' }));
+  app.use('/api', rateLimit({ windowMs: 60e3, max: 300 })); // backstop against floods, far above normal use
 
   // ---- public API
-  app.get('/api/availability', async (req, res) => {
+  app.get('/api/availability', rateLimit({ windowMs: 60e3, max: 60 }), async (req, res) => {
     if (!validDate(req.query.date)) return res.json({ date: req.query.date, slots: [] });
     res.json({ date: req.query.date, slots: await availability(db, req.query.date) });
   });
@@ -72,8 +74,10 @@ export function createApp(db, { secret = process.env.SESSION_SECRET || randomByt
   // ---- admin auth
   const cookie = req => Object.fromEntries((req.headers.cookie || '').split(/;\s*/).map(c => c.split('=')).filter(([k, v]) => k && v));
   const auth = async (req, res, next) => {
-    const id = readSession(secret, cookie(req).aura_session);
-    if (!id || !(await db.query('SELECT 1 FROM admins WHERE id = $1', [id])).rowCount) return res.status(401).json({ error: 'login_required' });
+    const s = readSession(secret, cookie(req).aura_session);
+    const admin = s && (await db.query('SELECT id, pass_hash FROM admins WHERE id = $1', [s.id])).rows[0];
+    if (!admin || passStamp(secret, admin.pass_hash) !== s.stamp) return res.status(401).json({ error: 'login_required' });
+    const id = admin.id;
     // CSRF: the cookie is SameSite=Strict and every change must be JSON, which a cross-site form cannot send
     if (req.method !== 'GET' && !req.is('application/json')) return res.status(415).json({ error: 'json_required' });
     req.adminId = id; next();
@@ -82,8 +86,9 @@ export function createApp(db, { secret = process.env.SESSION_SECRET || randomByt
   app.post('/api/admin/login', rateLimit({ windowMs: 15 * 60e3, max: 10 }), async (req, res) => {
     const { username, password } = req.body || {};
     const a = typeof username === 'string' && (await db.query('SELECT * FROM admins WHERE lower(username) = lower($1)', [username])).rows[0];
-    if (!a || typeof password !== 'string' || !checkPassword(password, a.pass_hash)) return res.status(401).json({ error: 'bad_credentials' });
-    res.cookie('aura_session', makeSession(secret, a.id), cookieOpts(secure)).json({ username: a.username });
+    const ok = checkPassword(typeof password === 'string' ? password : '', a ? a.pass_hash : DUMMY_HASH); // same work either way
+    if (!a || !ok) return res.status(401).json({ error: 'bad_credentials' });
+    res.cookie('aura_session', makeSession(secret, a.id, a.pass_hash), cookieOpts(secure)).json({ username: a.username });
   });
   app.post('/api/admin/logout', (_req, res) => res.clearCookie('aura_session', { path: '/' }).json({ ok: true }));
   app.get('/api/admin/me', auth, async (req, res) => res.json((await db.query('SELECT username FROM admins WHERE id = $1', [req.adminId])).rows[0]));
