@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import { openDb } from '../db.js';
-import { createApp, seedAdmin, seedStaff, validDate } from '../server.js';
+import { createApp, seedAdmin, seedStaff, validDate, validateBooking } from '../server.js';
 import { sendReminders, sendEmail, notifyCustomer, messages, ampm } from '../notify.js';
 
 // Only the database address: the rest of .env could send real messages.
@@ -41,11 +41,13 @@ after(async () => {
   for (const [d, schema] of schemas) { await d.query(`DROP SCHEMA ${schema} CASCADE`); await d.end(); }
 });
 
-test('dates: only Monday-Saturday, from tomorrow to 60 days', () => {
+test('dates: only Monday-Saturday, from today to 60 days', () => {
   assert.equal(validDate(nextMonday), true);
   const sunday = new Date(Date.parse(nextMonday) - 864e5).toISOString().slice(0, 10);
   assert.equal(validDate(sunday), false);
-  assert.equal(validDate(new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10)), false, 'today');
+  const today = new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10);
+  assert.equal(validDate(today), new Date(today + 'T00:00:00Z').getUTCDay() !== 0, 'today is bookable unless Sunday');
+  assert.equal(validDate(new Date(Date.now() - 4 * 3600e3 - 864e5).toISOString().slice(0, 10)), false, 'yesterday');
   assert.equal(validDate('2026-02-31'), false);
   assert.equal(validDate('2099-01-05'), false, 'too far');
   assert.equal(validDate("2026-01-01' OR 1=1"), false);
@@ -216,4 +218,34 @@ test('review email: never sent without the Google link, carries the link when se
     ({ rows } = await d.query("SELECT detail FROM contacts WHERE kind = 'review' ORDER BY id"));
     assert.equal(rows.length, 2); assert.doesNotMatch(rows[1].detail, /GOOGLE_REVIEW_URL/);
   } finally { if (saved === undefined) delete process.env.GOOGLE_REVIEW_URL; else process.env.GOOGLE_REVIEW_URL = saved; }
+});
+
+test('same day: only hours not yet started; a job en_proceso keeps its employee out until completado or cancelado', async () => {
+  const { createBooking, availability, assignEmployee } = await import('../db.js');
+  const d = await testDb();
+  await seedStaff(d, 2);
+  const at = hhmm => Date.parse(`${nextMonday}T${hhmm}:00Z`) + 4 * 3600e3; // that Monday, hh:mm in Santo Domingo
+  const now = at('10:30');
+  const free = async () => Object.fromEntries((await availability(d, nextMonday, now)).map(s => [s.time, s.past ? 'past' : s.free]));
+  let f = await free();
+  assert.deepEqual([f['07:00'], f['10:00'], f['11:00'], f['19:00']], ['past', 'past', 2, 2]);
+  // the server refuses an hour that already started, and accepts the next one
+  assert.ok(validateBooking(booking({ time: '10:00' }), now).errors.includes('time'));
+  assert.deepEqual(validateBooking(booking({ time: '11:00' }), now).errors, []);
+  assert.equal(await createBooking(d, { ...booking({ time: '09:00' }), notes: '', lang: 'es' }, now), null, 'past hour');
+  // a job booked earlier is already under way: its employee is out for every hour left today
+  const job = await createBooking(d, { ...booking({ email: 'job@t.do', time: '12:00' }), notes: '', lang: 'es' }, at('07:00'));
+  const [emp] = (await d.query('SELECT id FROM employees ORDER BY id')).rows;
+  assert.equal(await assignEmployee(d, job.id, emp.id), null);
+  await d.query("UPDATE bookings SET status = 'en_proceso' WHERE id = $1", [job.id]);
+  f = await free();
+  assert.deepEqual([f['11:00'], f['12:00'], f['18:00']], [1, 1, 1]);
+  assert.ok(await createBooking(d, { ...booking({ email: 'n1@t.do', time: '15:00' }), notes: '', lang: 'es' }, now), 'one agent still free');
+  assert.equal(await createBooking(d, { ...booking({ email: 'n2@t.do', time: '15:00' }), notes: '', lang: 'es' }, now), null, 'both agents taken at 15:00');
+  // marked completado: the employee is free again right away
+  await d.query("UPDATE bookings SET status = 'completado' WHERE id = $1", [job.id]);
+  f = await free();
+  assert.deepEqual([f['11:00'], f['15:00'], f['18:00']], [2, 1, 2]);
+  // other days are not affected by today's jobs
+  assert.ok((await availability(d, nextMonday, at('10:30') - 864e5)).every(s => !s.past));
 });
