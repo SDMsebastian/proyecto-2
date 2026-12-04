@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0f141a">
+<title>Panel · A&amp;C Aura Cleaning</title>
+<link rel="icon" href="../favicon.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400..800&family=Sora:wght@600..800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+
+<div id="login-screen" class="login-screen" hidden>
+  <aside class="login-brand">
+    <span class="logo-tile logo-tile--lg"><img src="../logo-full.png" alt="A&amp;C Aura Cleaning" width="240" height="131"></span>
+    <p>Reservas, equipo y mensajes de A&amp;C Aura Cleaning en un solo lugar.</p>
+  </aside>
+  <form id="login" class="login-card">
+    <p class="eyebrow">Panel privado</p>
+    <h1>Bienvenido de nuevo</h1>
+    <label>Usuario <input name="username" autocomplete="username" required></label>
+    <label>Contraseña <input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn btn--gold" type="submit">Entrar al panel</button>
+    <p class="err" role="alert" id="login-err"></p>
+    <a class="back" href="../">← Volver a la web</a>
+  </form>
+</div>
+
+<div id="app" class="shell" hidden>
+  <aside class="side">
+    <div class="side__brand">
+      <span class="logo-tile"><img src="../logo-mark.png" alt="" width="34" height="24"></span>
+      <div><strong>Aura Cleaning</strong><small>Panel de gestión</small></div>
+    </div>
+    <nav class="side__nav" aria-label="Secciones">
+      <button type="button" data-tab="bookings" data-title="Reservas" aria-pressed="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+        <span>Reservas</span><span id="new-count" class="badge" hidden></span>
+      </button>
+      <button type="button" data-tab="employees" data-title="Equipo" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.3.3 3.9 1.9 4.5 4.5"/></svg>
+        <span>Equipo</span>
+      </button>
+      <button type="button" data-tab="contacts" data-title="Mensajes enviados" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 4V6a1 1 0 0 1 1-1z"/></svg>
+        <span>Mensajes</span>
+      </button>
+    </nav>
+    <div class="side__foot">
+      <span class="who"><span class="avatar" aria-hidden="true" id="who-initial"></span><span id="who"></span></span>
+      <a class="side__link" href="../" target="_blank" rel="noopener">Ver la web</a>
+      <button id="logout" class="side__link" type="button">Salir</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="main__head">
+      <div><p class="eyebrow" id="today"></p><h1 id="page-title">Reservas</h1></div>
+    </header>
+
+    <section data-panel="bookings">
+      <div class="stats">
+        <div class="stat"><span>Hoy</span><strong id="stat-today">0</strong></div>
+        <div class="stat"><span>Próximas</span><strong id="stat-upcoming">0</strong></div>
+        <div class="stat stat--warn"><span>Sin empleado</span><strong id="stat-unassigned">0</strong></div>
+        <div class="stat stat--ok"><span>Completadas</span><strong id="stat-done">0</strong></div>
+      </div>
+      <div class="panel">
+        <div class="toolbar">
+          <label>Día <input type="date" id="filter-date"></label>
+          <label>Estado <select id="filter-status">
+            <option value="">Todos</option><option value="pendiente">Pendiente</option><option value="confirmado">Confirmado</option>
+            <option value="en_proceso">En proceso</option><option value="completado">Completado</option><option value="cancelado">Cancelado</option>
+          </select></label>
+          <button type="button" class="btn btn--ghost" id="clear-filters">Ver todas</button>
+        </div>
+        <p class="err" role="alert" id="bookings-err"></p>
+        <table class="rtable">
+          <thead><tr><th>Código</th><th>Fecha</th><th>Cliente</th><th>Servicio</th><th>Dirección</th><th>Empleado</th><th>Estado</th><th><span class="sr">Contacto</span></th></tr></thead>
+          <tbody id="bookings"></tbody>
+        </table>
+        <p class="empty" id="bookings-empty" hidden>No hay reservas con estos filtros.</p>
+      </div>
+    </section>
+
+    <section data-panel="employees" hidden>
+      <div class="panel">
+        <form id="add-employee" class="toolbar">
+          <label>Nombre <input name="name" required maxlength="80" placeholder="Nombre y apellido"></label>
+          <label>Teléfono <input name="phone" type="tel" maxlength="20" placeholder="+1 809 000 0000"></label>
+          <button class="btn btn--gold" type="submit">Añadir empleado</button>
+        </form>
+        <p class="hint">Cada empleado activo es un cupo por horario en la web. Haz clic en un nombre para cambiarlo; desactiva a quien no trabaje por un tiempo y elimina a quien ya no esté en el equipo.</p>
+        <table class="rtable">
+          <thead><tr><th>Nombre</th><th>Teléfono</th><th>Ahora</th><th>Activo</th><th><span class="sr">Eliminar</span></th></tr></thead>
+          <tbody id="employees"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section data-panel="contacts" hidden>
+      <div class="panel">
+        <p class="hint">Correos y WhatsApp que envió el sistema. «skipped» = falta configurar ese canal en .env.</p>
+        <table class="rtable">
+          <thead><tr><th>Fecha</th><th>Reserva</th><th>Canal</th><th>Tipo</th><th>Estado</th><th>Detalle</th></tr></thead>
+          <tbody id="contacts"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+<script type="module" src="admin.js"></script>
+</body>
+</html>

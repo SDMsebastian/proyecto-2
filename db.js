@@ -1,0 +1,117 @@
+// Postgres on Supabase. The tables live in their own schema, which Supabase's public API does not expose.
+import pg from 'pg';
+import { readFileSync } from 'node:fs';
+
+export const SLOTS = ['08:00', '11:00', '14:00'];
+export const STATUSES = ['pendiente', 'confirmado', 'en_proceso', 'completado', 'cancelado'];
+const ACTIVE = "('pendiente','confirmado','en_proceso')"; // statuses that hold a staff member
+
+const ID = 'id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY';
+const CREATED = "created_at TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')";
+
+export async function openDb(schema = 'aura') {
+  if (!process.env.DATABASE_URL) throw new Error('Falta DATABASE_URL en .env.');
+  const db = new pg.Pool({
+    connectionString: process.env.DATABASE_URL, ssl: { ca: readFileSync(new URL('./supabase-ca.crt', import.meta.url)) },
+    options: `-c search_path=${schema}`, max: 5, allowExitOnIdle: true,
+  });
+  db.on('error', e => console.error('db:', e.message)); // a dropped idle connection must not stop the server
+  await db.query(`
+    CREATE SCHEMA IF NOT EXISTS ${schema};
+    CREATE TABLE IF NOT EXISTS customers (
+      ${ID}, name TEXT NOT NULL, phone TEXT NOT NULL, email TEXT NOT NULL, ${CREATED});
+    CREATE UNIQUE INDEX IF NOT EXISTS customers_email ON customers (lower(email));
+    CREATE TABLE IF NOT EXISTS employees (
+      ${ID}, name TEXT NOT NULL, phone TEXT, active INTEGER NOT NULL DEFAULT 1);
+    CREATE TABLE IF NOT EXISTS bookings (
+      ${ID}, code TEXT NOT NULL UNIQUE, customer_id INTEGER NOT NULL REFERENCES customers(id),
+      name TEXT NOT NULL, phone TEXT NOT NULL, email TEXT NOT NULL, address TEXT NOT NULL, property_type TEXT NOT NULL, service TEXT NOT NULL, rooms INTEGER NOT NULL, bathrooms INTEGER NOT NULL,
+      date TEXT NOT NULL, time TEXT NOT NULL, notes TEXT, lang TEXT NOT NULL DEFAULT 'es',
+      status TEXT NOT NULL DEFAULT 'confirmado', employee_id INTEGER REFERENCES employees(id),
+      reminder_sent INTEGER NOT NULL DEFAULT 0, review_sent INTEGER NOT NULL DEFAULT 0,
+      ${CREATED});
+    CREATE INDEX IF NOT EXISTS bookings_slot ON bookings(date, time);
+    CREATE TABLE IF NOT EXISTS contacts (
+      ${ID}, customer_id INTEGER REFERENCES customers(id), booking_id INTEGER REFERENCES bookings(id),
+      channel TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, detail TEXT,
+      ${CREATED});
+    CREATE TABLE IF NOT EXISTS admins (
+      ${ID}, username TEXT NOT NULL, pass_hash TEXT NOT NULL);
+    CREATE UNIQUE INDEX IF NOT EXISTS admins_username ON admins (lower(username));
+  `);
+  return db;
+}
+
+const activeStaff = async db => (await db.query('SELECT COUNT(*)::int n FROM employees WHERE active = 1')).rows[0].n;
+const taken = async (db, date, time) =>
+  (await db.query(`SELECT COUNT(*)::int n FROM bookings WHERE date = $1 AND time = $2 AND status IN ${ACTIVE}`, [date, time])).rows[0].n;
+
+// Runs fn in a transaction; two changes to the same date and time wait for each other.
+async function lockSlot(db, date, time, fn) {
+  const c = await db.connect();
+  let broken;
+  try {
+    await c.query('BEGIN');
+    await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`${date} ${time}`]);
+    const result = await fn(c);
+    await c.query('COMMIT');
+    return result;
+  } catch (e) {
+    await c.query('ROLLBACK').catch(err => { broken = err; });
+    throw e;
+  } finally { c.release(broken); }
+}
+
+export async function availability(db, date) {
+  const cap = await activeStaff(db);
+  return Promise.all(SLOTS.map(async time => ({ time, free: Math.max(0, cap - await taken(db, date, time)) })));
+}
+
+// Under the slot lock, so two requests cannot both take the last free place.
+export const createBooking = (db, b) => lockSlot(db, b.date, b.time, async c => {
+  if (await taken(c, b.date, b.time) >= await activeStaff(c)) return null;
+  const { rows: [customer] } = await c.query(`INSERT INTO customers (name, phone, email) VALUES ($1, $2, $3)
+    ON CONFLICT (lower(email)) DO UPDATE SET name = excluded.name, phone = excluded.phone RETURNING id`, [b.name, b.phone, b.email]);
+  const code = 'AC-' + Math.random().toString(36).slice(2, 8).toUpperCase();
+  const { rows: [{ id }] } = await c.query(`INSERT INTO bookings
+    (code, customer_id, name, phone, email, address, property_type, service, rooms, bathrooms, date, time, notes, lang)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`, [code, customer.id, b.name, b.phone, b.email, b.address,
+    b.property_type, b.service, b.rooms, b.bathrooms, b.date, b.time, b.notes || null, b.lang]);
+  return getBooking(c, id);
+});
+
+export const getBooking = async (db, id) => (await db.query(`SELECT b.*, e.name employee
+  FROM bookings b LEFT JOIN employees e ON e.id = b.employee_id WHERE b.id = $1`, [id])).rows[0];
+
+export async function listBookings(db, { date, status } = {}) {
+  const where = [], args = [];
+  if (date) where.push(`b.date = $${args.push(date)}`);
+  if (status) where.push(`b.status = $${args.push(status)}`);
+  return (await db.query(`SELECT b.*, e.name employee
+    FROM bookings b LEFT JOIN employees e ON e.id = b.employee_id
+    ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY b.date, b.time, b.id`, args)).rows;
+}
+
+// Returns an error string, or null when the employee may take this booking.
+export async function assignEmployee(db, bookingId, employeeId) {
+  const b = await getBooking(db, bookingId);
+  if (!b) return 'not_found';
+  return lockSlot(db, b.date, b.time, async c => {
+    if (employeeId != null) {
+      const { rows: [emp] } = await c.query('SELECT * FROM employees WHERE id = $1', [employeeId]);
+      if (!emp || !emp.active) return 'employee_unavailable';
+      const clash = await c.query(`SELECT 1 FROM bookings WHERE employee_id = $1 AND date = $2 AND time = $3 AND id != $4 AND status IN ${ACTIVE}`,
+        [employeeId, b.date, b.time, bookingId]);
+      if (clash.rowCount) return 'employee_busy';
+    }
+    await c.query('UPDATE bookings SET employee_id = $1 WHERE id = $2', [employeeId, bookingId]);
+    return null;
+  });
+}
+
+// Their bookings stay, without an employee. Returns false when there is no such employee.
+export const deleteEmployee = async (db, id) => (await db.query(`WITH freed AS (UPDATE bookings SET employee_id = NULL WHERE employee_id = $1)
+  DELETE FROM employees WHERE id = $1`, [id])).rowCount > 0;
+
+export const logContact = (db, c) => db.query(`INSERT INTO contacts (customer_id, booking_id, channel, kind, status, detail)
+  VALUES ($1, $2, $3, $4, $5, $6)`, [c.customer_id ?? null, c.booking_id ?? null, c.channel, c.kind, c.status, c.detail ?? null]);
