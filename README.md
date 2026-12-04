@@ -23,8 +23,8 @@ npm run add-admin -- encargado1 "una-contraseña-larga"
 ## Cómo funciona
 
 - **Equipo inicial:** al arrancar por primera vez se crean 8 empleados («Empleado 1…8», cámbialo con `STAFF_COUNT` en `.env`); en el panel, pestaña Equipo, se les cambia el nombre con un clic.
-- **Reservas:** lunes a sábado, 08:00, 11:00 y 14:00, desde mañana hasta 60 días. Cada empleado **activo** es un cupo por horario; cuando se llenan, la hora sale deshabilitada. El servidor lo vuelve a comprobar en una transacción, así que dos clientes no pueden tomar el último cupo.
-- **Confirmación automática:** si hay cupo, queda `confirmado` y se envía correo + WhatsApp al cliente, y aviso al dueño.
+- **Reservas:** lunes a sábado, cada hora de 07:00 AM a 07:00 PM (13 horarios), desde mañana hasta 60 días. Cada empleado **activo** es un cupo por horario; cuando se llenan, la hora sale deshabilitada. El servidor lo vuelve a comprobar en una transacción, así que dos clientes no pueden tomar el último cupo.
+- **Confirmación automática:** si hay cupo, queda `confirmado` y se envía un correo al cliente y otro al dueño (`ADMIN_EMAIL`). WhatsApp es solo manual, desde el panel.
 - **Panel (`/admin/`):** filtrar por día/estado, asignar empleado (no deja asignar al mismo empleado dos veces a la misma hora), cambiar estado, botón de WhatsApp con el mensaje listo, alta, baja, cambio de nombre y eliminación de empleados, historial de mensajes.
 - **Completado:** libera el cupo y envía el enlace de reseña de Google.
 - **Recordatorio:** cada hora se envían los de las citas de mañana (una sola vez).
@@ -36,10 +36,8 @@ npm run add-admin -- encargado1 "una-contraseña-larga"
 | Canal | Variables | Sin configurar |
 |---|---|---|
 | Correo | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`, `ADMIN_EMAIL` | se registra como `skipped` |
-| WhatsApp | `WA_TOKEN`, `WA_PHONE_ID` (WhatsApp Cloud API de Meta), `ADMIN_WHATSAPP` | el panel ofrece el enlace `wa.me` |
-| Reseña Google | `GOOGLE_REVIEW_URL` (Perfil de Empresa → "Pedir reseñas") | el mensaje sale sin enlace |
-
-Nota: Meta solo permite texto libre dentro de las 24 h siguientes a un mensaje del cliente; para confirmaciones y recordatorios en frío hay que aprobar **plantillas** en Meta y cambiar `sendWhatsApp` en `notify.js` para usarlas.
+| WhatsApp | ninguna: es manual, el panel abre `wa.me` con el mensaje listo | — |
+| Reseña Google | `GOOGLE_REVIEW_URL` (Perfil de Empresa → "Pedir reseñas") | el correo de reseña no se envía (queda `skipped`) |
 
 ## Seguridad
 
