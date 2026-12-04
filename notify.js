@@ -20,8 +20,8 @@ const SERVICE = {
 
 export const messages = {
   confirm: b => b.lang === 'en'
-    ? { subject: `Booking ${b.code} confirmed – A&C Aura Cleaning`, text: `Hi ${b.name}, your booking is confirmed.\n\nCode: ${b.code}\nService: ${SERVICE.en[b.service]}\nDate: ${b.date} at ${b.time}\nAddress: ${b.address}\n\nWe will message you on WhatsApp with the quote. To change or cancel, write to +1 829 989 5998.\n\nA&C Aura Cleaning` }
-    : { subject: `Reserva ${b.code} confirmada – A&C Aura Cleaning`, text: `Hola ${b.name}, tu reserva está confirmada.\n\nCódigo: ${b.code}\nServicio: ${SERVICE.es[b.service]}\nFecha: ${b.date} a las ${b.time}\nDirección: ${b.address}\n\nTe escribiremos por WhatsApp con la cotización. Para cambiar o cancelar, escribe al +1 829 989 5998.\n\nA&C Aura Cleaning` },
+    ? { subject: `Booking ${b.code} confirmed – A&C Aura Cleaning`, text: `Hi ${b.name}, your booking is confirmed.\n\nCode: ${b.code}\nService: ${SERVICE.en[b.service]}\nDate: ${b.date} at ${b.time}\nAddress: ${b.address}\n\nWe will message you on WhatsApp with the quote. To change or cancel, write to +1 829 619 9555.\n\nA&C Aura Cleaning` }
+    : { subject: `Reserva ${b.code} confirmada – A&C Aura Cleaning`, text: `Hola ${b.name}, tu reserva está confirmada.\n\nCódigo: ${b.code}\nServicio: ${SERVICE.es[b.service]}\nFecha: ${b.date} a las ${b.time}\nDirección: ${b.address}\n\nTe escribiremos por WhatsApp con la cotización. Para cambiar o cancelar, escribe al +1 829 619 9555.\n\nA&C Aura Cleaning` },
   reminder: b => b.lang === 'en'
     ? { subject: `Reminder: cleaning tomorrow at ${b.time}`, text: `Hi ${b.name}, we remind you of your cleaning (${b.code}) tomorrow, ${b.date}, at ${b.time}, at ${b.address}. See you there!\n\nA&C Aura Cleaning` }
     : { subject: `Recordatorio: limpieza mañana a las ${b.time}`, text: `Hola ${b.name}, te recordamos tu limpieza (${b.code}) mañana ${b.date} a las ${b.time} en ${b.address}. ¡Nos vemos!\n\nA&C Aura Cleaning` },

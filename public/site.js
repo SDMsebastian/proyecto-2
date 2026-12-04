@@ -21,7 +21,7 @@ function bookByWhatsApp(data) {
     `${t('Servicio', 'Service')}: ${pick('service')}`, `${t('Propiedad', 'Property')}: ${pick('property_type')} · ${data.rooms} ${t('hab.', 'rooms')} · ${data.bathrooms} ${t('baños', 'baths')}`,
     `${t('Fecha', 'Date')}: ${data.date} ${data.time}`, `${t('Dirección', 'Address')}: ${data.address}`];
   if (data.notes) lines.push(`${t('Notas', 'Notes')}: ${data.notes}`);
-  const url = 'https://wa.me/18299895998?text=' + encodeURIComponent(lines.join('\n'));
+  const url = 'https://wa.me/18296199555?text=' + encodeURIComponent(lines.join('\n'));
   if (!window.open(url, '_blank', 'noopener')) location.href = url;
   say(t('Abrimos WhatsApp con tu reserva: envía el mensaje y te confirmamos la hora.', 'We opened WhatsApp with your booking: send the message and we will confirm the time.'), 'ok');
 }
