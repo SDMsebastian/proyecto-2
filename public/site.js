@@ -6,9 +6,9 @@ const statusEl = form.querySelector('[data-form-status]');
 const en = () => document.documentElement.lang === 'en';
 const t = (es, eng) => (en() ? eng : es);
 
-// Santo Domingo is UTC-4 all year: bookable from tomorrow to 60 days ahead.
+// Santo Domingo is UTC-4 all year: bookable from today to 60 days ahead.
 const sdDay = offset => new Date(Date.now() - 4 * 3600e3 + offset * 864e5).toISOString().slice(0, 10);
-dateEl.min = sdDay(1);
+dateEl.min = sdDay(0); // same-day bookings: the hours not yet started
 dateEl.max = sdDay(60);
 
 // No server (the static copy on GitHub Pages): every slot is offered and the booking goes out by WhatsApp.
@@ -39,12 +39,15 @@ async function loadSlots() {
     const { slots } = await r.json();
     timeEl.innerHTML = '';
     if (!slots.length) return add('', t('Ese día no está disponible', 'That day is not available'));
-    add('', slots.some(s => s.free) ? t('Elige una hora', 'Choose a time') : t('Día completo: elige otro', 'Fully booked: pick another day'));
-    for (const s of slots) add(s.time, s.free ? ampm(s.time) : `${ampm(s.time)} — ${t('ocupado', 'taken')}`, !s.free);
+    const open = slots.filter(s => !s.past);
+    if (!open.length) return add('', t('Ya no quedan horas hoy: elige otro día', 'No hours left today: pick another day'));
+    add('', open.some(s => s.free) ? t('Elige una hora', 'Choose a time') : t('Día completo: elige otro', 'Fully booked: pick another day'));
+    for (const s of open) add(s.time, s.free ? ampm(s.time) : `${ampm(s.time)} — ${t('ocupado', 'taken')}`, !s.free);
   } catch {
     noServer = true; timeEl.innerHTML = '';
     add('', t('Elige una hora', 'Choose a time'));
-    for (const time of SLOTS) add(time, ampm(time), false);
+    const nowSD = new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 16);
+    for (const time of SLOTS) if (`${dateEl.value}T${time}` > nowSD) add(time, ampm(time), false);
   }
 }
 dateEl.addEventListener('change', loadSlots);
