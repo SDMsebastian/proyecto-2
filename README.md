@@ -23,7 +23,7 @@ npm run add-admin -- encargado1 "una-contraseña-larga"
 ## Cómo funciona
 
 - **Equipo inicial:** al arrancar por primera vez se crean 8 empleados («Empleado 1…8», cámbialo con `STAFF_COUNT` en `.env`); en el panel, pestaña Equipo, se les cambia el nombre con un clic.
-- **Reservas:** lunes a sábado, cada hora de 07:00 AM a 07:00 PM (13 horarios), desde mañana hasta 60 días. Cada empleado **activo** es un cupo por horario; cuando se llenan, la hora sale deshabilitada. El servidor lo vuelve a comprobar en una transacción, así que dos clientes no pueden tomar el último cupo.
+- **Reservas:** lunes a sábado, cada hora de 07:00 AM a 07:00 PM (13 horarios), desde hoy hasta 60 días. El mismo día solo se ofrecen las horas que aún no empiezan, y cada reserva `en_proceso` de hoy deja a su empleado fuera de las horas que quedan hasta que se marque `completado` o `cancelado`. Cada empleado **activo** es un cupo por horario; cuando se llenan, la hora sale deshabilitada. El servidor lo vuelve a comprobar en una transacción, así que dos clientes no pueden tomar el último cupo.
 - **Confirmación automática:** si hay cupo, queda `confirmado` y se envía un correo al cliente y otro al dueño (`ADMIN_EMAIL`). WhatsApp es solo manual, desde el panel.
 - **Panel (`/admin/`):** filtrar por día/estado, asignar empleado (no deja asignar al mismo empleado dos veces a la misma hora), cambiar estado, botón de WhatsApp con el mensaje listo, alta, baja, cambio de nombre y eliminación de empleados, historial de mensajes.
 - **Completado:** libera el cupo y envía el enlace de reseña de Google.
