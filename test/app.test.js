@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import { openDb } from '../db.js';
 import { createApp, seedAdmin, seedStaff, validDate } from '../server.js';
-import { sendReminders, sendEmail } from '../notify.js';
+import { sendReminders, sendEmail, notifyCustomer, messages, ampm } from '../notify.js';
 
 // Only the database address: the rest of .env could send real messages.
 process.env.DATABASE_URL ||= parseEnv(readFileSync(new URL('../.env', import.meta.url), 'utf8')).DATABASE_URL;
@@ -53,7 +53,7 @@ test('dates: only Monday-Saturday, from tomorrow to 60 days', () => {
 
 test('no active staff: every slot is full', async () => {
   const { slots } = await (await req(`/api/availability?date=${nextMonday}`)).json();
-  assert.deepEqual(slots.map(s => s.free), [0, 0, 0]);
+  assert.deepEqual(slots.map(s => s.free), Array(13).fill(0));
   assert.equal((await req('/api/bookings', { method: 'POST', body: booking() })).status, 409);
 });
 
@@ -82,7 +82,10 @@ test('booking: capacity = active employees, full slot disabled, auto-confirmed',
   assert.equal((await req('/api/bookings', { method: 'POST', body: booking({ email: 'b@test.do' }) })).status, 201);
   assert.equal((await req('/api/bookings', { method: 'POST', body: booking({ email: 'c@test.do' }) })).status, 409);
   const { slots } = await (await req(`/api/availability?date=${nextMonday}`)).json();
-  assert.deepEqual(slots, [{ time: '08:00', free: 0 }, { time: '11:00', free: 2 }, { time: '14:00', free: 2 }]);
+  assert.equal(slots.length, 13, 'every hour from 07:00 to 19:00');
+  assert.equal(slots[0].time, '07:00'); assert.equal(slots.at(-1).time, '19:00');
+  assert.deepEqual(slots.filter(s => s.free === 0).map(s => s.time), ['08:00']);
+  assert.ok(slots.every(s => s.time === '08:00' || s.free === 2));
 });
 
 test('two clients racing for the last place: exactly one wins', async () => {
@@ -114,7 +117,7 @@ test('admin: assign employee, no double assignment, completed frees slot and sen
   r = await req(`/api/admin/bookings/${at8[0].id}`, { method: 'PATCH', body: { status: 'completado' } });
   assert.equal((await r.json()).review_sent, 1);
   const { slots } = await (await req(`/api/availability?date=${nextMonday}`)).json();
-  assert.equal(slots[0].free, 1, 'completed job frees a place');
+  assert.equal(slots.find(s => s.time === '08:00').free, 1, 'completed job frees a place');
   const log = await (await req('/api/admin/contacts')).json();
   assert.ok(log.some(c => c.kind === 'review' && c.channel === 'email'));
   assert.ok(log.some(c => c.kind === 'confirm' && c.channel === 'email'));
@@ -184,7 +187,33 @@ test('seeded staff: a full slot on one day leaves the other days free', async ()
   assert.equal((await d.query('SELECT COUNT(*)::int n FROM employees')).rows[0].n, 2);
   for (const email of ['a@t.do', 'b@t.do']) assert.ok(await createBooking(d, { ...booking({ email }), notes: '', lang: 'es' }));
   assert.equal(await createBooking(d, { ...booking({ email: 'c@t.do' }), notes: '', lang: 'es' }), null);
-  assert.deepEqual((await availability(d, nextMonday)).map(s => s.free), [0, 2, 2]);
+  assert.deepEqual((await availability(d, nextMonday)).map(s => s.free), [2, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]);
   const tuesday = new Date(Date.parse(nextMonday) + 864e5).toISOString().slice(0, 10);
-  assert.deepEqual((await availability(d, tuesday)).map(s => s.free), [2, 2, 2]);
+  assert.deepEqual((await availability(d, tuesday)).map(s => s.free), Array(13).fill(2));
+});
+
+test('times show as AM/PM in emails; 07:00 and 19:00 are bookable, 06:00 and 20:00 are not', async () => {
+  assert.equal(ampm('07:00'), '07:00 AM'); assert.equal(ampm('12:00'), '12:00 PM'); assert.equal(ampm('19:00'), '07:00 PM');
+  const b = { name: 'Ana', code: 'AC-X', service: 'muebles', date: '2026-12-10', time: '14:00', address: 'Calle 1', lang: 'es' };
+  assert.match(messages.confirm(b).text, /a las 02:00 PM/); assert.match(messages.confirm(b).text, /Sofás, muebles y colchones/);
+  assert.match(messages.confirm({ ...b, lang: 'en' }).text, /at 02:00 PM/);
+  for (const [time, status] of [['07:00', 201], ['19:00', 201], ['06:00', 400], ['20:00', 400]])
+    assert.equal((await req('/api/bookings', { method: 'POST', body: booking({ email: `h${time.slice(0, 2)}@t.do`, time, service: 'muebles' }) })).status, status, time);
+});
+
+test('review email: never sent without the Google link, carries the link when set', async () => {
+  const d = await testDb();
+  const b = { id: null, customer_id: null, name: 'Ana', email: 'ana@t.do', code: 'AC-R', lang: 'es' };
+  const saved = process.env.GOOGLE_REVIEW_URL;
+  try {
+    delete process.env.GOOGLE_REVIEW_URL;
+    await notifyCustomer(d, b, 'review');
+    let { rows } = await d.query("SELECT status, detail FROM contacts WHERE kind = 'review'");
+    assert.equal(rows.length, 1); assert.equal(rows[0].status, 'skipped'); assert.match(rows[0].detail, /GOOGLE_REVIEW_URL/);
+    process.env.GOOGLE_REVIEW_URL = 'https://g.page/r/test/review';
+    assert.match(messages.review(b).text, /https:\/\/g\.page\/r\/test\/review/);
+    await notifyCustomer(d, b, 'review'); // no SMTP in tests: logged as an email, not sent
+    ({ rows } = await d.query("SELECT detail FROM contacts WHERE kind = 'review' ORDER BY id"));
+    assert.equal(rows.length, 2); assert.doesNotMatch(rows[1].detail, /GOOGLE_REVIEW_URL/);
+  } finally { if (saved === undefined) delete process.env.GOOGLE_REVIEW_URL; else process.env.GOOGLE_REVIEW_URL = saved; }
 });
