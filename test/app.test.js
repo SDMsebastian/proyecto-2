@@ -249,3 +249,40 @@ test('same day: only hours not yet started; a job en_proceso keeps its employee 
   // other days are not affected by today's jobs
   assert.ok((await availability(d, nextMonday, at('10:30') - 864e5)).every(s => !s.past));
 });
+
+test('security: one plain email address only; a password change ends old sessions', async () => {
+  for (const email of ['a,victima@x.com', '"x"@b.com', 'a@b.com;c@d.com', 'a@b', 'a b@c.com', '<a@b.com>'])
+    assert.ok(validateBooking(booking({ email })).errors.includes('email'), email);
+  for (const email of ['ana.perez+casa@gmail.com', 'info@acauracleaning.com', 'x_y-z@mail.co.do'])
+    assert.ok(!validateBooking(booking({ email })).errors.includes('email'), email);
+  const d = await testDb();
+  await seedAdmin(d, 'jefa', 'primera-clave-123');
+  const srv = createApp(d, { secret: 'otro-secreto' }).listen(0);
+  await new Promise(r => srv.once('listening', r));
+  const url = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    const login = await fetch(url + '/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'jefa', password: 'primera-clave-123' }) });
+    const c = login.headers.get('set-cookie').split(';')[0];
+    assert.equal((await fetch(url + '/api/admin/me', { headers: { Cookie: c } })).status, 200);
+    await seedAdmin(d, 'jefa', 'segunda-clave-456'); // what add-admin.js does
+    assert.equal((await fetch(url + '/api/admin/me', { headers: { Cookie: c } })).status, 401, 'old session ended');
+  } finally { srv.close(); }
+});
+
+test('security: the rate limit follows X-Real-IP behind Railway, never X-Forwarded-For', async () => {
+  const { rateLimit, clientIp } = await import('../security.js');
+  const fake = h => ({ ip: '10.0.0.1', get: k => h[k.toLowerCase()] });
+  const saved = process.env.TRUST_PROXY;
+  try {
+    process.env.TRUST_PROXY = '1';
+    assert.equal(clientIp(fake({ 'x-real-ip': '200.1.2.3', 'x-forwarded-for': '9.9.9.9' })), '200.1.2.3');
+    const limit = rateLimit({ windowMs: 60e3, max: 2 }); let blocked = 0;
+    const res = { status: () => ({ json: () => { blocked++; } }) };
+    for (let i = 0; i < 3; i++) limit(fake({ 'x-real-ip': '200.1.2.3', 'x-forwarded-for': `9.9.9.${i}` }), res, () => {});
+    assert.equal(blocked, 1, 'changing X-Forwarded-For does not reset the count');
+    limit(fake({ 'x-real-ip': '200.9.9.9' }), res, () => {});
+    assert.equal(blocked, 1, 'another visitor has their own count');
+    delete process.env.TRUST_PROXY;
+    assert.equal(clientIp(fake({ 'x-real-ip': '200.1.2.3' })), '10.0.0.1', 'without a proxy the header is ignored');
+  } finally { if (saved === undefined) delete process.env.TRUST_PROXY; else process.env.TRUST_PROXY = saved; }
+});
