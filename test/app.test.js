@@ -117,7 +117,8 @@ test('admin: assign employee, no double assignment, completed frees slot and sen
   assert.equal(slots[0].free, 1, 'completed job frees a place');
   const log = await (await req('/api/admin/contacts')).json();
   assert.ok(log.some(c => c.kind === 'review' && c.channel === 'email'));
-  assert.ok(log.some(c => c.kind === 'confirm' && c.channel === 'whatsapp'));
+  assert.ok(log.some(c => c.kind === 'confirm' && c.channel === 'email'));
+  assert.ok(!log.some(c => c.channel === 'whatsapp'), 'WhatsApp is manual only');
 });
 
 test('inactive employee lowers capacity', async () => {
