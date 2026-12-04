@@ -78,11 +78,21 @@ async function lockSlot(db, date, time, fn) {
   } finally { c.release(broken); }
 }
 
+// Same rules as used(), in two queries for the whole day (this endpoint is public and called on every date change).
 export async function availability(db, date, now = Date.now()) {
-  const cap = await activeStaff(db);
-  return Promise.all(SLOTS.map(async time => slotPassed(date, time, now)
-    ? { time, free: 0, past: true }
-    : { time, free: Math.max(0, cap - await used(db, date, time, now)) }));
+  const cap = await activeStaff(db), today = date === sdNow(now).slice(0, 10);
+  const { rows } = await db.query(`SELECT time,
+      COUNT(*) FILTER (WHERE status IN ${ACTIVE})::int held,
+      COUNT(*) FILTER (WHERE status IN ('pendiente','confirmado'))::int waiting
+    FROM bookings WHERE date = $1 GROUP BY time`, [date]);
+  const at = Object.fromEntries(rows.map(r => [r.time, r]));
+  const busy = today ? (await db.query(`SELECT COUNT(DISTINCT COALESCE(employee_id, -id))::int n
+    FROM bookings WHERE date = $1 AND status = 'en_proceso'`, [date])).rows[0].n : 0;
+  return SLOTS.map(time => {
+    if (slotPassed(date, time, now)) return { time, free: 0, past: true };
+    const n = today ? (at[time]?.waiting ?? 0) + busy : at[time]?.held ?? 0;
+    return { time, free: Math.max(0, cap - n) };
+  });
 }
 
 // Under the slot lock, so two requests cannot both take the last free place.
