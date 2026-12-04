@@ -46,6 +46,22 @@ const activeStaff = async db => (await db.query('SELECT COUNT(*)::int n FROM emp
 const taken = async (db, date, time) =>
   (await db.query(`SELECT COUNT(*)::int n FROM bookings WHERE date = $1 AND time = $2 AND status IN ${ACTIVE}`, [date, time])).rows[0].n;
 
+// Santo Domingo is UTC-4 all year: 'YYYY-MM-DDTHH:MM' there, right now.
+export const sdNow = (now = Date.now()) => new Date(now - 4 * 3600e3).toISOString().slice(0, 16);
+export const slotPassed = (date, time, now) => `${date}T${time}` <= sdNow(now);
+
+// Places used in a slot. Same day: an hour already started is closed, and every job 'en_proceso' today keeps its
+// employee out of all the remaining hours (on site or on the way) until the admin marks it completado or cancelado.
+async function used(db, date, time, now) {
+  if (date !== sdNow(now).slice(0, 10)) return taken(db, date, time);
+  if (slotPassed(date, time, now)) return Infinity;
+  const { rows: [r] } = await db.query(`SELECT
+      COUNT(*) FILTER (WHERE time = $2 AND status IN ('pendiente','confirmado'))::int slot,
+      COUNT(DISTINCT COALESCE(employee_id, -id)) FILTER (WHERE status = 'en_proceso')::int busy
+    FROM bookings WHERE date = $1`, [date, time]);
+  return r.slot + r.busy;
+}
+
 // Runs fn in a transaction; two changes to the same date and time wait for each other.
 async function lockSlot(db, date, time, fn) {
   const c = await db.connect();
@@ -62,14 +78,16 @@ async function lockSlot(db, date, time, fn) {
   } finally { c.release(broken); }
 }
 
-export async function availability(db, date) {
+export async function availability(db, date, now = Date.now()) {
   const cap = await activeStaff(db);
-  return Promise.all(SLOTS.map(async time => ({ time, free: Math.max(0, cap - await taken(db, date, time)) })));
+  return Promise.all(SLOTS.map(async time => slotPassed(date, time, now)
+    ? { time, free: 0, past: true }
+    : { time, free: Math.max(0, cap - await used(db, date, time, now)) }));
 }
 
 // Under the slot lock, so two requests cannot both take the last free place.
-export const createBooking = (db, b) => lockSlot(db, b.date, b.time, async c => {
-  if (await taken(c, b.date, b.time) >= await activeStaff(c)) return null;
+export const createBooking = (db, b, now = Date.now()) => lockSlot(db, b.date, b.time, async c => {
+  if (await used(c, b.date, b.time, now) >= await activeStaff(c)) return null;
   const { rows: [customer] } = await c.query(`INSERT INTO customers (name, phone, email) VALUES ($1, $2, $3)
     ON CONFLICT (lower(email)) DO UPDATE SET name = excluded.name, phone = excluded.phone RETURNING id`, [b.name, b.phone, b.email]);
   const code = 'AC-' + Math.random().toString(36).slice(2, 8).toUpperCase();
