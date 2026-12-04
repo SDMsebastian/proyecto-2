@@ -14,7 +14,8 @@ const sdToday = () => new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 1
 $('#today').textContent = new Date().toLocaleDateString('es-DO', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Santo_Domingo' });
 
 const STATUS = { pendiente: 'Pendiente', confirmado: 'Confirmado', en_proceso: 'En proceso', completado: 'Completado', cancelado: 'Cancelado' };
-const SERVICE = { general: 'Limpieza general', profunda: 'Limpieza profunda', airbnb: 'Cambio de huéspedes', post_obra: 'Post-obra / mudanza', ventanas: 'Ventanas y fachadas', aire: 'Aires acondicionados', mantenimiento: 'Mantenimiento' };
+const ampm = time => { const h = Number(String(time).slice(0, 2)); return `${String(h % 12 || 12).padStart(2, '0')}:${String(time).slice(3, 5)} ${h < 12 ? 'AM' : 'PM'}`; };
+const SERVICE = { general: 'Limpieza general', profunda: 'Limpieza profunda', airbnb: 'Cambio de huéspedes', post_obra: 'Post-obra / mudanza', ventanas: 'Ventanas y fachadas', aire: 'Aires acondicionados', mantenimiento: 'Mantenimiento', muebles: 'Sofás y muebles' };
 const ERR = { employee_busy: 'Ese empleado ya tiene otra reserva a esa hora.', employee_unavailable: 'Ese empleado está inactivo.', not_found: 'La reserva ya no existe.' };
 
 let employees = [], seen = new Set(JSON.parse(localStorage.getItem('seen') || '[]'));
@@ -67,7 +68,7 @@ function bookingRow(b, isNew) {
   st.addEventListener('change', () => update(b.id, { status: st.value }));
   const tr = el('tr', { className: isNew ? 'is-new' : '' },
     cell('Código', el('strong', { textContent: b.code }), isNew ? el('span', { className: 'new-tag', textContent: 'nueva' }) : '', el('small', { textContent: new Date(b.created_at + 'Z').toLocaleString('es-DO') })),
-    cell('Fecha', el('strong', { textContent: b.date }), el('small', { textContent: b.time })),
+    cell('Fecha', el('strong', { textContent: b.date }), el('small', { textContent: ampm(b.time) })),
     cell('Cliente', el('span', { textContent: b.name }), el('small', { textContent: b.phone }), el('small', { textContent: b.email })),
     cell('Servicio', el('span', { textContent: SERVICE[b.service] || b.service }), el('small', { textContent: `${b.property_type} · ${b.rooms} hab. · ${b.bathrooms} baños` }), b.notes ? el('small', { textContent: 'Notas: ' + b.notes }) : ''),
     cell('Dirección', el('span', { textContent: b.address })),
