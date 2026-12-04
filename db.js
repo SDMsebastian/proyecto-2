@@ -2,7 +2,7 @@
 import pg from 'pg';
 import { readFileSync } from 'node:fs';
 
-export const SLOTS = ['08:00', '11:00', '14:00'];
+export const SLOTS = Array.from({ length: 13 }, (_, i) => `${String(7 + i).padStart(2, '0')}:00`); // 07:00 to 19:00, every hour
 export const STATUSES = ['pendiente', 'confirmado', 'en_proceso', 'completado', 'cancelado'];
 const ACTIVE = "('pendiente','confirmado','en_proceso')"; // statuses that hold a staff member
 
