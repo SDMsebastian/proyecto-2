@@ -1,7 +1,7 @@
 import express from 'express';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
-import { openDb, availability, createBooking, getBooking, listBookings, assignEmployee, deleteEmployee, SLOTS, STATUSES } from './db.js';
+import { openDb, availability, createBooking, getBooking, listBookings, assignEmployee, deleteEmployee, slotPassed, SLOTS, STATUSES } from './db.js';
 import { hashPassword, checkPassword, makeSession, readSession, cookieOpts, rateLimit, securityHeaders } from './security.js';
 import { notifyCustomer, notifyAdmin, sendReminders, googleReviews, waLink, messages } from './notify.js';
 
@@ -17,7 +17,8 @@ export function validDate(date, now) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || isNaN(Date.parse(date + 'T00:00:00Z'))) return false;
   if (new Date(date + 'T00:00:00Z').toISOString().slice(0, 10) !== date) return false; // rejects 2026-02-31
   const today = sdToday(now);
-  return date > today && date <= addDays(today, BOOK_AHEAD_DAYS) && new Date(date + 'T00:00:00Z').getUTCDay() !== 0;
+  // today too (only the hours not yet started: see validateBooking); never Sunday
+  return date >= today && date <= addDays(today, BOOK_AHEAD_DAYS) && new Date(date + 'T00:00:00Z').getUTCDay() !== 0;
 }
 
 const str = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.trim().length <= max ? v.trim() : null;
@@ -33,6 +34,7 @@ export function validateBooking(body, now) {
     date: validDate(body.date, now) ? body.date : null, time: SLOTS.includes(body.time) ? body.time : null,
     notes: typeof body.notes === 'string' ? body.notes.trim().slice(0, 500) : '', lang: body.lang === 'en' ? 'en' : 'es',
   };
+  if (b.date && b.time && slotPassed(b.date, b.time, now)) b.time = null; // same day: only hours not yet started
   if (b.phone && !/^\+?[0-9 ()-]{10,20}$/.test(b.phone)) b.phone = null;
   if (b.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email)) b.email = null;
   for (const k of ['name', 'phone', 'email', 'address', 'property_type', 'service', 'rooms', 'bathrooms', 'date', 'time']) if (b[k] == null) errors.push(k);
