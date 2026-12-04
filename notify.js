@@ -1,4 +1,4 @@
-// Email (SMTP), WhatsApp (Meta Cloud API) and the Google review link. Every send is logged in `contacts`.
+// Email (SMTP), wa.me links for manual WhatsApp, and Google reviews. Every send is logged in `contacts`.
 // Without credentials in .env a send is logged as "skipped" and printed, so the booking flow never fails on it.
 import nodemailer from 'nodemailer';
 import { logContact } from './db.js';
@@ -41,34 +41,15 @@ export async function sendEmail(db, to, { subject, text }, ref = {}) {
   return status;
 }
 
-export async function sendWhatsApp(db, phone, text, ref = {}) {
-  let status = 'skipped', detail = null;
-  try {
-    if (env.WA_TOKEN && env.WA_PHONE_ID) {
-      const r = await fetch(`https://graph.facebook.com/v21.0/${env.WA_PHONE_ID}/messages`, {
-        method: 'POST', headers: { Authorization: `Bearer ${env.WA_TOKEN}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messaging_product: 'whatsapp', to: waNumber(phone), type: 'text', text: { body: text } }),
-      });
-      if (!r.ok) throw new Error(`WhatsApp API ${r.status}: ${await r.text()}`);
-      status = 'sent';
-    } else console.log(`[whatsapp skipped] to ${phone}: ${text.split('\n')[0]}`);
-  } catch (e) { status = 'failed'; detail = e.message; console.error('whatsapp failed:', e.message); }
-  await logContact(db, { ...ref, channel: 'whatsapp', status, detail: detail || text.slice(0, 200) });
-  return status;
-}
-
-// One message to the customer on both channels.
+// Automatic messages to the customer go by email only. WhatsApp is manual: the admin panel's button opens wa.me with the text ready.
 export async function notifyCustomer(db, b, kind) {
   const m = messages[kind](b), ref = { customer_id: b.customer_id, booking_id: b.id, kind };
-  await Promise.all([sendEmail(db, b.email, m, ref), sendWhatsApp(db, b.phone, m.text, ref)]);
+  await sendEmail(db, b.email, m, ref);
 }
 
 export async function notifyAdmin(db, b) {
   const m = messages.admin(b), ref = { booking_id: b.id, kind: 'admin_new' };
-  await Promise.all([
-    env.ADMIN_EMAIL ? sendEmail(db, env.ADMIN_EMAIL, m, ref) : null,
-    env.ADMIN_WHATSAPP ? sendWhatsApp(db, env.ADMIN_WHATSAPP, m.text, ref) : null,
-  ]);
+  if (env.ADMIN_EMAIL) await sendEmail(db, env.ADMIN_EMAIL, m, ref);
 }
 
 // Hourly: reminders for tomorrow's confirmed bookings (Santo Domingo time, UTC-4, no DST).
