@@ -1,3 +1,5 @@
 User-agent: *
 Disallow: /admin/
 Disallow: /api/
+
+Sitemap: https://acauracleaning.com/sitemap.xml
