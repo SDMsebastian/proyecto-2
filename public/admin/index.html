@@ -78,6 +78,14 @@
           </select></label>
           <button type="button" class="btn btn--ghost" id="clear-filters">Ver todas</button>
         </div>
+        <div class="toolbar export-bar">
+          <label>Descargar Excel <select id="export-period"><option value="day">Por día</option><option value="month">Por mes</option></select></label>
+          <label id="export-day-field">Día <input type="date" id="export-day"></label>
+          <label id="export-month-field" hidden>Mes <select id="export-month"></select></label>
+          <button type="button" class="btn btn--gold" id="export-btn">Descargar Excel</button>
+        </div>
+        <p class="hint">El Excel incluye los datos de cada cliente y su reserva, según la fecha del servicio.</p>
+        <p class="err" role="alert" id="export-err"></p>
         <p class="err" role="alert" id="bookings-err"></p>
         <table class="rtable">
           <thead><tr><th>Código</th><th>Fecha</th><th>Cliente</th><th>Servicio</th><th>Dirección</th><th>Empleado</th><th>Estado</th><th><span class="sr">Contacto</span></th></tr></thead>
