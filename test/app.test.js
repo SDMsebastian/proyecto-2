@@ -286,3 +286,28 @@ test('security: the rate limit follows X-Real-IP behind Railway, never X-Forward
     assert.equal(clientIp(fake({ 'x-real-ip': '200.1.2.3' })), '10.0.0.1', 'without a proxy the header is ignored');
   } finally { if (saved === undefined) delete process.env.TRUST_PROXY; else process.env.TRUST_PROXY = saved; }
 });
+
+test('admin: Excel export of customers by day and by month; customer text never becomes a formula', async () => {
+  const { rows: [c] } = await db.query("INSERT INTO customers (name, phone, email) VALUES ('Excel', '809', 'excel@test.do') RETURNING id");
+  const code = 'AC-EXCEL1';
+  await db.query(`INSERT INTO bookings (code, customer_id, name, phone, email, address, property_type, service, rooms, bathrooms, date, time, notes)
+    VALUES ($1, $2, '=HYPERLINK("http://x")', '809', 'excel@test.do', 'Calle 1', 'residencial', 'muebles', 3, 2, $3, '11:00', '<b>&</b>')`, [code, c.id, nextMonday]);
+  assert.equal((await fetch(`${base}/api/admin/export?period=day&date=${nextMonday}`)).status, 401, 'needs login');
+  const login = await req('/api/admin/login', { method: 'POST', body: { username: 'dueno', password: 'una-clave-larga-123' } });
+  cookie = login.headers.get('set-cookie').split(';')[0];
+  for (const [q, name] of [[`period=day&date=${nextMonday}`, nextMonday], [`period=month&month=${nextMonday.slice(0, 7)}`, nextMonday.slice(0, 7)]]) {
+    const r = await req(`/api/admin/export?${q}`);
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get('content-type'), /spreadsheetml\.sheet/);
+    assert.equal(r.headers.get('content-disposition'), `attachment; filename="clientes-${name}.xlsx"`);
+    const text = Buffer.from(await r.arrayBuffer()).toString('utf8');
+    assert.ok(text.startsWith('PK'), 'a zip file');
+    assert.ok(text.includes(code) && text.includes('excel@test.do') && text.includes('11:00 AM') && text.includes('Sofás y muebles'));
+    assert.ok(text.includes('=HYPERLINK(&quot;http://x&quot;)') && text.includes('&lt;b&gt;&amp;&lt;/b&gt;'), 'escaped, stored as text');
+    assert.ok(!/<f>/.test(text), 'no formulas');
+  }
+  const other = await (await req('/api/admin/export?period=day&date=2001-01-01')).arrayBuffer();
+  assert.ok(!Buffer.from(other).toString('utf8').includes(code), 'other days are not included');
+  for (const q of ['period=week', 'period=day&date=2026-1-5', "period=month&month=2026-13", "period=day&date=2026-01-01' OR 1=1"])
+    assert.equal((await req(`/api/admin/export?${q}`)).status, 400, q);
+});
