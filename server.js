@@ -3,11 +3,24 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { openDb, availability, createBooking, getBooking, listBookings, assignEmployee, deleteEmployee, slotPassed, SLOTS, STATUSES } from './db.js';
 import { hashPassword, checkPassword, makeSession, readSession, passStamp, DUMMY_HASH, cookieOpts, rateLimit, securityHeaders } from './security.js';
-import { notifyCustomer, notifyAdmin, sendReminders, googleReviews, waLink, messages } from './notify.js';
+import { notifyCustomer, notifyAdmin, sendReminders, googleReviews, waLink, messages, ampm } from './notify.js';
+import { toXlsx } from './xlsx.js';
 
 const PROPERTY_TYPES = ['residencial', 'airbnb', 'oficina', 'comercio', 'area_publica'];
 const SERVICES = ['general', 'profunda', 'airbnb', 'post_obra', 'ventanas', 'aire', 'mantenimiento', 'muebles'];
 const BOOK_AHEAD_DAYS = 60;
+// Excel export: one row per booking, in the panel's words.
+const EXPORT_COLUMNS = [
+  { key: 'code', header: 'Código', width: 13 }, { key: 'date', header: 'Fecha del servicio', width: 17 }, { key: 'time', header: 'Hora', width: 11 },
+  { key: 'status', header: 'Estado', width: 13 }, { key: 'name', header: 'Cliente', width: 26 }, { key: 'phone', header: 'Teléfono', width: 18 },
+  { key: 'email', header: 'Correo', width: 30 }, { key: 'address', header: 'Dirección', width: 40 }, { key: 'property_type', header: 'Tipo de propiedad', width: 18 },
+  { key: 'service', header: 'Servicio', width: 22 }, { key: 'rooms', header: 'Habitaciones', width: 13 }, { key: 'bathrooms', header: 'Baños', width: 8 },
+  { key: 'employee', header: 'Empleado', width: 20 }, { key: 'notes', header: 'Notas', width: 40 }, { key: 'created_at', header: 'Reservó el', width: 17 },
+];
+const EXPORT_STATUS = { pendiente: 'Pendiente', confirmado: 'Confirmado', en_proceso: 'En proceso', completado: 'Completado', cancelado: 'Cancelado' };
+const EXPORT_SERVICE = { general: 'Limpieza general', profunda: 'Limpieza profunda', airbnb: 'Cambio de huéspedes', post_obra: 'Post-obra / mudanza',
+  ventanas: 'Ventanas y fachadas', aire: 'Aires acondicionados', mantenimiento: 'Mantenimiento', muebles: 'Sofás y muebles' };
+const EXPORT_PROPERTY = { residencial: 'Residencial', airbnb: 'Airbnb', oficina: 'Oficina', comercio: 'Comercio', area_publica: 'Área pública' };
 
 // Today in Santo Domingo (UTC-4 all year).
 const sdToday = (now = Date.now()) => new Date(now - 4 * 3600e3).toISOString().slice(0, 10);
@@ -145,6 +158,23 @@ export function createApp(db, { secret = process.env.SESSION_SECRET || randomByt
 
   app.get('/api/admin/contacts', auth, async (_req, res) => res.json((await db.query(`SELECT ct.*, b.code FROM contacts ct
     LEFT JOIN bookings b ON b.id = ct.booking_id ORDER BY ct.id DESC LIMIT 200`)).rows));
+
+  // Customer data as an Excel file, for one service day (?period=day&date=YYYY-MM-DD) or month (?period=month&month=YYYY-MM).
+  app.get('/api/admin/export', auth, async (req, res) => {
+    const { period, date, month } = req.query;
+    let match, name;
+    if (period === 'day' && typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && !isNaN(Date.parse(date + 'T00:00:00Z'))) [match, name] = [date, date];
+    else if (period === 'month' && typeof month === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(month)) [match, name] = [month + '-%', month];
+    else return res.status(400).json({ error: 'bad_period' });
+    const { rows } = await db.query(`SELECT b.*, e.name employee FROM bookings b LEFT JOIN employees e ON e.id = b.employee_id
+      WHERE b.date LIKE $1 ORDER BY b.date, b.time, b.id`, [match]);
+    const sdTime = utc => new Date(Date.parse(utc.replace(' ', 'T') + 'Z') - 4 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
+    const data = rows.map(b => ({ ...b, time: ampm(b.time), status: EXPORT_STATUS[b.status] || b.status, service: EXPORT_SERVICE[b.service] || b.service,
+      property_type: EXPORT_PROPERTY[b.property_type] || b.property_type, employee: b.employee || '', notes: b.notes || '', created_at: sdTime(b.created_at) }));
+    const file = toXlsx(`Clientes ${name}`, EXPORT_COLUMNS, data);
+    res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="clientes-${name}.xlsx"`, 'Cache-Control': 'no-store' }).send(file);
+  });
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'not_found' }));
   app.use(express.static(fileURLToPath(new URL('./public', import.meta.url)), { extensions: ['html'] }));
