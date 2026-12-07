@@ -74,6 +74,7 @@ input:focus, select:focus { outline: none; border-color: var(--gold); box-shadow
 .panel { background: var(--card); border-radius: var(--r); box-shadow: var(--shadow); padding: 20px; display: grid; gap: 16px; min-width: 0; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 .hint { margin: 0; color: var(--muted); font-size: .875rem; }
+.export-bar { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 .empty { margin: 0; padding: 32px; text-align: center; color: var(--muted); }
 
 /* tables: rows on a wide screen, cards on a narrow one */
