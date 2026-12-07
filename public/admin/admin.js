@@ -89,6 +89,35 @@ $('#filter-date').addEventListener('change', loadBookings);
 $('#filter-status').addEventListener('change', loadBookings);
 $('#clear-filters').addEventListener('click', () => { $('#filter-date').value = ''; $('#filter-status').value = ''; loadBookings(); });
 
+// ---- Excel export (one day or one month, by service date)
+{
+  const [y, m] = sdToday().split('-').map(Number);
+  $('#export-month').replaceChildren(...Array.from({ length: 24 }, (_, i) => {
+    const d = new Date(Date.UTC(y, m - 1 - i, 1)), value = d.toISOString().slice(0, 7);
+    return el('option', { value, textContent: d.toLocaleDateString('es-DO', { month: 'long', year: 'numeric', timeZone: 'UTC' }) });
+  }));
+  $('#export-day').value = sdToday();
+  $('#export-period').addEventListener('change', () => {
+    const byDay = $('#export-period').value === 'day';
+    $('#export-day-field').hidden = !byDay; $('#export-month-field').hidden = byDay;
+  });
+  $('#export-btn').addEventListener('click', async () => {
+    const byDay = $('#export-period').value === 'day', value = byDay ? $('#export-day').value : $('#export-month').value;
+    $('#export-err').textContent = '';
+    if (!value) { $('#export-err').textContent = 'Elige un día.'; return; }
+    const btn = $('#export-btn'); btn.disabled = true;
+    try {
+      const r = await fetch(`/api/admin/export?period=${byDay ? 'day' : 'month'}&${byDay ? 'date' : 'month'}=${encodeURIComponent(value)}`);
+      if (r.status === 401) { showLogin(); return; }
+      if (!r.ok) throw new Error(r.status);
+      const url = URL.createObjectURL(await r.blob());
+      el('a', { href: url, download: `clientes-${value}.xlsx` }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 10e3);
+    } catch { $('#export-err').textContent = 'No se pudo descargar el Excel. Inténtalo de nuevo.'; }
+    finally { btn.disabled = false; }
+  });
+}
+
 // ---- employees
 async function loadEmployees() {
   employees = await api('employees');
