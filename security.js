@@ -53,8 +53,8 @@ export function rateLimit({ windowMs, max }) {
 export function securityHeaders(_req, res, next) {
   res.set({
     'Content-Security-Policy': [
-      "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-      "font-src https://fonts.gstatic.com", "img-src 'self' data: https://*.googleusercontent.com", "connect-src 'self'",
+      "default-src 'self'", "script-src 'self' https://www.googletagmanager.com", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src https://fonts.gstatic.com", "img-src 'self' data: https://*.googleusercontent.com https://*.google-analytics.com https://*.googletagmanager.com", "connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com",
       "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'", "object-src 'none'",
     ].join('; '),
     'X-Content-Type-Options': 'nosniff',
