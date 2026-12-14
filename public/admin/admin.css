@@ -134,3 +134,11 @@ a.wa:hover { background: rgb(37 211 102 / .24); }
   .panel { padding: 14px; }
   .toolbar > label, .toolbar > .btn { flex: 1 1 100%; }
 }
+
+/* change-password dialog */
+.pw-dialog { width: min(420px, 100% - 32px); padding: 0; border: 1px solid var(--line); border-radius: var(--r); background: var(--card); color: var(--ink); box-shadow: var(--shadow); }
+.pw-dialog::backdrop { background: rgb(0 0 0 / .55); }
+.pw-form { display: grid; gap: 14px; padding: 24px; }
+.pw-form h2 { margin: 0; font: 600 1.25rem Sora, sans-serif; }
+.pw-note { margin: 0; color: var(--muted); font-size: .875rem; }
+.pw-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px; }
