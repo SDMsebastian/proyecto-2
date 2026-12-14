@@ -157,3 +157,38 @@ async function loadContacts() {
 // New bookings show up without reloading (the owner also gets email/WhatsApp from the server).
 setInterval(() => { if (!$('#app').hidden && !$('[data-panel="bookings"]').hidden) loadBookings().catch(() => {}); }, 60e3);
 start();
+
+// ---- change password (confirmed with a code sent by email)
+const PW_ERR = { bad_current: 'La contraseña actual no es correcta.', weak_password: 'La contraseña nueva necesita 10 caracteres o más.',
+  same_password: 'La contraseña nueva es igual a la actual.', no_email: 'No hay un correo configurado para enviar el código.',
+  email_failed: 'No se pudo enviar el correo. Inténtalo de nuevo.', bad_code: 'Ese código no es correcto.',
+  expired: 'El código venció o se usó demasiadas veces. Empieza de nuevo.', too_many_requests: 'Demasiados intentos. Espera 15 minutos.' };
+const pwShow = step => ['#pw-step1', '#pw-step2', '#pw-done'].forEach(s => { $(s).hidden = s !== step; });
+$('#pw-open').addEventListener('click', () => {
+  $('#pw-step1').reset(); $('#pw-step2').reset(); $('#pw-err1').textContent = ''; $('#pw-err2').textContent = '';
+  pwShow('#pw-step1'); $('#pw-dialog').showModal();
+});
+document.querySelectorAll('[data-pw-close]').forEach(b => b.addEventListener('click', () => $('#pw-dialog').close()));
+$('#pw-step1').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target)), btn = e.submitter;
+  if (f.next !== f.again) { $('#pw-err1').textContent = 'Las dos contraseñas nuevas no coinciden.'; return; }
+  btn.disabled = true; $('#pw-err1').textContent = '';
+  try {
+    const r = await api('password', { method: 'POST', body: { current: f.current, next: f.next } });
+    $('#pw-sent').textContent = `Enviamos un código a ${r.sentTo}. Vence en 15 minutos.`;
+    pwShow('#pw-step2'); $('#pw-step2 input').focus();
+  } catch (err) { if (err.message !== 'login') $('#pw-err1').textContent = PW_ERR[err.message] || 'No se pudo enviar el código.'; }
+  finally { btn.disabled = false; }
+});
+$('#pw-step2').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = e.submitter; btn.disabled = true; $('#pw-err2').textContent = '';
+  try {
+    await api('password/confirm', { method: 'POST', body: { code: new FormData(e.target).get('code') } });
+    $('#pw-step1').reset(); e.target.reset(); pwShow('#pw-done');
+  } catch (err) {
+    if (err.message === 'expired') { pwShow('#pw-step1'); $('#pw-err1').textContent = PW_ERR.expired; }
+    else if (err.message !== 'login') $('#pw-err2').textContent = PW_ERR[err.message] || 'No se pudo cambiar la contraseña.';
+  } finally { btn.disabled = false; }
+});
