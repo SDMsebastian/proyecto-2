@@ -1,9 +1,9 @@
 import express from 'express';
 import { fileURLToPath } from 'node:url';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { openDb, availability, createBooking, getBooking, listBookings, assignEmployee, deleteEmployee, slotPassed, SLOTS, STATUSES } from './db.js';
 import { hashPassword, checkPassword, makeSession, readSession, passStamp, DUMMY_HASH, cookieOpts, rateLimit, securityHeaders } from './security.js';
-import { notifyCustomer, notifyAdmin, sendReminders, googleReviews, waLink, messages, ampm } from './notify.js';
+import { notifyCustomer, notifyAdmin, sendReminders, sendEmail, googleReviews, waLink, messages, ampm } from './notify.js';
 import { toXlsx } from './xlsx.js';
 
 const PROPERTY_TYPES = ['residencial', 'airbnb', 'oficina', 'comercio', 'area_publica'];
@@ -56,7 +56,17 @@ export function validateBooking(body, now) {
   return { b, errors };
 }
 
-export function createApp(db, { secret = process.env.SESSION_SECRET || randomBytes(32).toString('hex'), secure = process.env.NODE_ENV === 'production', bookingLimit = 10 } = {}) {
+// The code that confirms a password change goes to the business inbox (ADMIN_EMAIL), not to the panel.
+const passwordMail = {
+  to: () => process.env.ADMIN_EMAIL,
+  send: (db, to, username, code) => sendEmail(db, to, {
+    subject: `Código para cambiar la contraseña del panel: ${code}`,
+    text: `Alguien pidió cambiar la contraseña del usuario "${username}" en el panel de A&C Aura Cleaning.\n\nCódigo de confirmación: ${code}\n\nEscríbelo en el panel para terminar el cambio. Vence en 15 minutos.\n\nSi no fuiste tú, no hagas nada: la contraseña sigue igual. Te recomendamos cambiarla pronto.\n\nA&C Aura Cleaning`,
+  }, { kind: 'admin_password' }),
+};
+const maskEmail = e => String(e).replace(/^(.)[^@]*(@.*)$/, '$1•••$2');
+
+export function createApp(db, { secret = process.env.SESSION_SECRET || randomBytes(32).toString('hex'), secure = process.env.NODE_ENV === 'production', bookingLimit = 10, mail = passwordMail } = {}) {
   const app = express();
   app.disable('x-powered-by');
   if (process.env.TRUST_PROXY) app.set('trust proxy', 1);
@@ -104,6 +114,34 @@ export function createApp(db, { secret = process.env.SESSION_SECRET || randomByt
     res.cookie('aura_session', makeSession(secret, a.id, a.pass_hash), cookieOpts(secure)).json({ username: a.username });
   });
   app.post('/api/admin/logout', (_req, res) => res.clearCookie('aura_session', { path: '/' }).json({ ok: true }));
+  // Change password in two steps: (1) current + new password, a 6-digit code goes by email; (2) the code applies it.
+  // The new password waits only in memory, as a hash, for 15 minutes; a restart means asking for a new code.
+  const pendingPw = new Map();
+  app.post('/api/admin/password', rateLimit({ windowMs: 15 * 60e3, max: 5 }), auth, async (req, res) => {
+    const { current, next } = req.body || {};
+    if (typeof next !== 'string' || next.length < 10 || next.length > 200) return res.status(400).json({ error: 'weak_password' });
+    const a = (await db.query('SELECT username, pass_hash FROM admins WHERE id = $1', [req.adminId])).rows[0];
+    if (!checkPassword(typeof current === 'string' ? current : '', a.pass_hash)) return res.status(400).json({ error: 'bad_current' });
+    if (checkPassword(next, a.pass_hash)) return res.status(400).json({ error: 'same_password' });
+    const to = mail.to();
+    if (!to) return res.status(503).json({ error: 'no_email' });
+    const code = String(randomInt(0, 1e6)).padStart(6, '0');
+    if (await mail.send(db, to, a.username, code) !== 'sent') return res.status(502).json({ error: 'email_failed' });
+    pendingPw.set(req.adminId, { hash: hashPassword(next), code, expires: Date.now() + 15 * 60e3, tries: 0 });
+    res.json({ sentTo: maskEmail(to) });
+  });
+  app.post('/api/admin/password/confirm', rateLimit({ windowMs: 15 * 60e3, max: 10 }), auth, async (req, res) => {
+    const p = pendingPw.get(req.adminId), code = String(req.body?.code ?? '').trim();
+    if (!p || p.expires < Date.now()) { pendingPw.delete(req.adminId); return res.status(400).json({ error: 'expired' }); }
+    if (!/^\d{6}$/.test(code) || !timingSafeEqual(Buffer.from(code), Buffer.from(p.code))) {
+      if (++p.tries >= 5) pendingPw.delete(req.adminId); // five wrong codes: start over
+      return res.status(400).json({ error: 'bad_code' });
+    }
+    pendingPw.delete(req.adminId);
+    await db.query('UPDATE admins SET pass_hash = $1 WHERE id = $2', [p.hash, req.adminId]);
+    // the new hash ends every other session; this one gets a fresh cookie so the panel stays open
+    res.cookie('aura_session', makeSession(secret, req.adminId, p.hash), cookieOpts(secure)).json({ ok: true });
+  });
   app.get('/api/admin/me', auth, async (req, res) => res.json((await db.query('SELECT username FROM admins WHERE id = $1', [req.adminId])).rows[0]));
 
   // ---- admin data
