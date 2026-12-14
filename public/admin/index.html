@@ -52,6 +52,7 @@
     </nav>
     <div class="side__foot">
       <span class="who"><span class="avatar" aria-hidden="true" id="who-initial"></span><span id="who"></span></span>
+      <button id="pw-open" class="side__link" type="button">Cambiar contraseña</button>
       <a class="side__link" href="../" target="_blank" rel="noopener">Ver la web</a>
       <button id="logout" class="side__link" type="button">Salir</button>
     </div>
@@ -122,5 +123,29 @@
   </main>
 </div>
 <script type="module" src="admin.js"></script>
+<dialog id="pw-dialog" class="pw-dialog" aria-labelledby="pw-title">
+  <form id="pw-step1" class="pw-form" method="dialog">
+    <h2 id="pw-title">Cambiar contraseña</h2>
+    <p class="pw-note">Te enviaremos un código al correo de la empresa para confirmar el cambio.</p>
+    <label>Contraseña actual <input name="current" type="password" autocomplete="current-password" required></label>
+    <label>Contraseña nueva <input name="next" type="password" autocomplete="new-password" minlength="10" required></label>
+    <label>Repite la contraseña nueva <input name="again" type="password" autocomplete="new-password" minlength="10" required></label>
+    <p class="pw-note">Mínimo 10 caracteres.</p>
+    <p class="err" role="alert" id="pw-err1"></p>
+    <div class="pw-actions"><button class="btn btn--ghost" type="button" data-pw-close>Cancelar</button><button class="btn btn--gold" type="submit">Enviar código</button></div>
+  </form>
+  <form id="pw-step2" class="pw-form" method="dialog" hidden>
+    <h2>Revisa tu correo</h2>
+    <p class="pw-note" id="pw-sent"></p>
+    <label>Código de 6 dígitos <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+    <p class="err" role="alert" id="pw-err2"></p>
+    <div class="pw-actions"><button class="btn btn--ghost" type="button" data-pw-close>Cancelar</button><button class="btn btn--gold" type="submit">Confirmar cambio</button></div>
+  </form>
+  <div id="pw-done" class="pw-form" hidden>
+    <h2>Contraseña cambiada</h2>
+    <p class="pw-note">Desde ahora entra con la contraseña nueva. Las demás sesiones abiertas se cerraron.</p>
+    <div class="pw-actions"><button class="btn btn--gold" type="button" data-pw-close>Listo</button></div>
+  </div>
+</dialog>
 </body>
 </html>
