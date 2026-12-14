@@ -251,3 +251,16 @@ footer { background: var(--alt); padding-block: 56px 28px; }
   html { scroll-behavior: auto; }
   *, *::before, *::after, ::details-content { animation: none !important; transition: none !important; }
 }
+
+/* Página más ligera: portada en una columna, servicios compactos, nosotros con valores, redes en el pie */
+.hero__copy { max-width: 640px; }
+.feats li { align-items: center; }
+.book-change { margin-top: 8px; color: var(--muted); font-size: .9375rem; }
+.about-values { margin-top: clamp(40px, 6vw, 64px); }
+.about-vision-h { font: 700 1.375rem/1.3 var(--display); }
+.about-vision { max-width: 62ch; margin: 8px 0 24px; color: var(--muted); }
+.foot-social { display: flex; gap: 12px; margin-top: 14px; }
+.foot .foot-social a { display: grid; padding: 0; place-items: center; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); transition: transform .2s; }
+.foot .foot-social a:hover { transform: translateY(-2px); }
+.foot-social img { width: 20px; height: 20px; filter: brightness(0) invert(1); }
+[data-theme="light"] .foot-social img { filter: none; }
