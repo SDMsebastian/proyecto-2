@@ -311,3 +311,38 @@ test('admin: Excel export of customers by day and by month; customer text never 
   for (const q of ['period=week', 'period=day&date=2026-1-5', "period=month&month=2026-13", "period=day&date=2026-01-01' OR 1=1"])
     assert.equal((await req(`/api/admin/export?${q}`)).status, 400, q);
 });
+
+test('admin changes the password with a code sent by email', async () => {
+  const d = await testDb();
+  await seedAdmin(d, 'encargado', 'clave-vieja-12345');
+  const sent = [];
+  const mail = { to: () => 'reservas@acauracleaning.com', send: async (_db, to, username, code) => { sent.push({ to, username, code }); return 'sent'; } };
+  const srv = createApp(d, { secret: 's2', mail }).listen(0);
+  await new Promise(r => srv.once('listening', r));
+  const url = `http://127.0.0.1:${srv.address().port}/api/admin/`;
+  const post = (path, body, ck) => fetch(url + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(ck ? { Cookie: ck } : {}) }, body: JSON.stringify(body) });
+  const login = async pw => { const r = await post('login', { username: 'encargado', password: pw }); return r.ok ? r.headers.get('set-cookie').split(';')[0] : null; };
+  try {
+    const ck = await login('clave-vieja-12345'), other = await login('clave-vieja-12345');
+    assert.ok(ck);
+    assert.equal((await post('password', { current: 'clave-vieja-12345', next: 'corta' }, ck)).status, 400);
+    assert.equal((await (await post('password', { current: 'mala-clave-0000', next: 'clave-nueva-67890' }, ck)).json()).error, 'bad_current');
+    assert.equal(sent.length, 0, 'no email before the current password checks out');
+    assert.equal((await post('password', { current: 'x', next: 'clave-nueva-67890' })).status, 401, 'needs a session');
+    const r = await post('password', { current: 'clave-vieja-12345', next: 'clave-nueva-67890' }, ck);
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).sentTo, 'r•••@acauracleaning.com');
+    assert.equal(sent.length, 1); assert.match(sent[0].code, /^\d{6}$/); assert.equal(sent[0].username, 'encargado');
+    assert.ok(await login('clave-vieja-12345'), 'nothing changes until the code is confirmed');
+    const wrong = sent[0].code === '000000' ? '111111' : '000000';
+    assert.equal((await (await post('password/confirm', { code: wrong }, ck)).json()).error, 'bad_code');
+    const ok = await post('password/confirm', { code: sent[0].code }, ck);
+    assert.equal(ok.status, 200);
+    const fresh = ok.headers.get('set-cookie').split(';')[0];
+    assert.equal((await fetch(url + 'me', { headers: { Cookie: fresh } })).status, 200, 'this panel stays open');
+    assert.equal((await fetch(url + 'me', { headers: { Cookie: other } })).status, 401, 'other sessions end');
+    assert.equal(await login('clave-vieja-12345'), null);
+    assert.ok(await login('clave-nueva-67890'));
+    assert.equal((await (await post('password/confirm', { code: sent[0].code }, fresh)).json()).error, 'expired', 'a code works once');
+  } finally { srv.close(); }
+});
