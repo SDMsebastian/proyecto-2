@@ -32,10 +32,10 @@ export const messages = {
   admin: b => ({ subject: `Nueva reserva ${b.code}: ${b.date} ${ampm(b.time)}`, text: `Nueva reserva ${b.code}\n${b.name} · ${b.phone} · ${b.email}\n${SERVICE.es[b.service]} · ${b.property_type} · ${b.rooms} hab. / ${b.bathrooms} baños\n${b.date} ${ampm(b.time)}\n${b.address}\nNotas: ${b.notes || '-'}` }),
 };
 
-export async function sendEmail(db, to, { subject, text }, ref = {}) {
+export async function sendEmail(db, to, { subject, text, attachments }, ref = {}) {
   let status = 'skipped', detail = null;
   try {
-    if (getMailer()) { await mailer.sendMail({ from: env.MAIL_FROM || env.SMTP_USER, to, subject, text }); status = 'sent'; }
+    if (getMailer()) { await mailer.sendMail({ from: env.MAIL_FROM || env.SMTP_USER, to, subject, text, attachments }); status = 'sent'; }
     else console.log(`[email skipped] to ${to}: ${subject}`);
   } catch (e) { status = 'failed'; detail = e.message; console.error('email failed:', e.message); }
   await logContact(db, { ...ref, channel: 'email', status, detail: detail || subject });
@@ -86,4 +86,24 @@ export async function googleReviews() {
     })) };
   } catch (e) { console.error('reviews:', e.message); cache.at = Date.now() - 11 * 3600e3; } // retry in 1 h
   return cache.data;
+}
+
+// Weekly backup: every table (admins without their password hash) as one JSON file, emailed to ADMIN_EMAIL.
+// Checked hourly; it sends when no backup went out in the last 7 days.
+export async function sendBackup(db, now = new Date()) {
+  if (!env.ADMIN_EMAIL) return false;
+  const since = new Date(now.getTime() - 7 * 24 * 3600e3).toISOString().slice(0, 19).replace('T', ' ');
+  const day1 = new Date(now.getTime() - 23 * 3600e3).toISOString().slice(0, 19).replace('T', ' ');
+  // one sent in the last week, or any try in the last day (a failing mail server is retried daily, not hourly)
+  if ((await db.query("SELECT 1 FROM contacts WHERE kind = 'backup' AND ((status = 'sent' AND created_at > $1) OR created_at > $2) LIMIT 1", [since, day1])).rowCount) return false;
+  const data = { created: now.toISOString() };
+  for (const t of ['customers', 'employees', 'bookings', 'contacts']) data[t] = (await db.query(`SELECT * FROM ${t} ORDER BY id`)).rows;
+  data.admins = (await db.query('SELECT id, username FROM admins ORDER BY id')).rows;
+  const day = new Date(now.getTime() - 4 * 3600e3).toISOString().slice(0, 10);
+  const status = await sendEmail(db, env.ADMIN_EMAIL, {
+    subject: `Copia de seguridad semanal ${day} – A&C Aura Cleaning`,
+    text: `Adjunto va la copia de seguridad de la página (${data.bookings.length} reservas, ${data.customers.length} clientes, ${data.employees.length} empleados).\n\nGuárdala: sirve para recuperar los datos si algo le pasa a la base de datos. Las contraseñas del panel no van en la copia.`,
+    attachments: [{ filename: `aura-copia-${day}.json`, content: JSON.stringify(data, null, 1), contentType: 'application/json' }],
+  }, { kind: 'backup' });
+  return status === 'sent';
 }
