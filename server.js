@@ -1,7 +1,7 @@
 import express from 'express';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import { openDb, availability, createBooking, getBooking, listBookings, assignEmployee, deleteEmployee, slotPassed, SLOTS, STATUSES } from './db.js';
+import { openDb, copyFrom, availability, createBooking, getBooking, listBookings, assignEmployee, deleteEmployee, slotPassed, SLOTS, STATUSES } from './db.js';
 import { hashPassword, checkPassword, makeSession, readSession, passStamp, DUMMY_HASH, cookieOpts, rateLimit, securityHeaders } from './security.js';
 import { notifyCustomer, notifyAdmin, sendReminders, sendEmail, googleReviews, waLink, messages, ampm } from './notify.js';
 import { toXlsx } from './xlsx.js';
@@ -237,6 +237,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try { process.loadEnvFile(); } catch {}
   if (!process.env.SESSION_SECRET) console.warn('SESSION_SECRET no está en .env: las sesiones se cierran al reiniciar.');
   const db = await openDb();
+  // One time, while moving databases: copy everything from the old one (DATABASE_URL) into the new one.
+  if (process.env.NEW_DATABASE_URL && process.env.DATABASE_URL && process.env.NEW_DATABASE_URL !== process.env.DATABASE_URL)
+    await copyFrom(process.env.DATABASE_URL, db);
   if (!(await db.query('SELECT 1 FROM admins LIMIT 1')).rowCount) {
     if (!process.env.ADMIN_USER) { console.error('No hay administradores. Pon ADMIN_USER y ADMIN_PASSWORD en .env.'); process.exit(1); }
     await seedAdmin(db, process.env.ADMIN_USER, process.env.ADMIN_PASSWORD);
