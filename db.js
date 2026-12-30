@@ -1,4 +1,4 @@
-// Postgres on Supabase. The tables live in their own schema, which Supabase's public API does not expose.
+// Postgres (Railway; before, Supabase). The tables live in their own schema.
 import pg from 'pg';
 import { readFileSync } from 'node:fs';
 
@@ -9,12 +9,15 @@ const ACTIVE = "('pendiente','confirmado','en_proceso')"; // statuses that hold 
 const ID = 'id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY';
 const CREATED = "created_at TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')";
 
-export async function openDb(schema = 'aura_2') {
-  if (!process.env.DATABASE_URL) throw new Error('Falta DATABASE_URL en .env.');
-  const db = new pg.Pool({
-    connectionString: process.env.DATABASE_URL, ssl: { ca: readFileSync(new URL('./supabase-ca.crt', import.meta.url)) },
-    options: `-c search_path=${schema}`, max: 5, allowExitOnIdle: true,
-  });
+// Supabase needs its CA; Railway's database is reached over the private network, without SSL.
+const sslFor = url => /supabase\.(co|com)/.test(url) ? { ca: readFileSync(new URL('./supabase-ca.crt', import.meta.url)) } : false;
+const pool = (url, schema) => new pg.Pool({ connectionString: url, ssl: sslFor(url), options: `-c search_path=${schema}`, max: 5, allowExitOnIdle: true });
+// While moving databases, NEW_DATABASE_URL is the new one and DATABASE_URL still the old one.
+export const dbUrl = () => process.env.NEW_DATABASE_URL || process.env.DATABASE_URL;
+
+export async function openDb(schema = 'aura_2', url = dbUrl()) {
+  if (!url) throw new Error('Falta DATABASE_URL en .env.');
+  const db = pool(url, schema);
   db.on('error', e => console.error('db:', e.message)); // a dropped idle connection must not stop the server
   await db.query(`
     CREATE SCHEMA IF NOT EXISTS ${schema};
@@ -40,6 +43,29 @@ export async function openDb(schema = 'aura_2') {
     CREATE UNIQUE INDEX IF NOT EXISTS admins_username ON admins (lower(username));
   `);
   return db;
+}
+
+// Copies every row from the old database into a new, empty one, keeping the ids. Does nothing if the new one has data.
+const TABLES = ['customers', 'employees', 'bookings', 'contacts', 'admins'];
+export async function copyFrom(fromUrl, db, schema = 'aura_2') {
+  const count = async (d, t) => (await d.query(`SELECT COUNT(*)::int n FROM ${t}`)).rows[0].n;
+  for (const t of TABLES) if (await count(db, t)) { console.log(`copia: la base nueva ya tiene datos en ${t}; no se copia nada.`); return false; }
+  const src = pool(fromUrl, schema), c = await db.connect();
+  try {
+    await c.query('BEGIN');
+    for (const t of TABLES) {
+      const { rows } = await src.query(`SELECT * FROM ${t} ORDER BY id`);
+      for (const r of rows) {
+        const cols = Object.keys(r);
+        await c.query(`INSERT INTO ${t} (${cols.join(',')}) OVERRIDING SYSTEM VALUE VALUES (${cols.map((_, i) => '$' + (i + 1)).join(',')})`, cols.map(k => r[k]));
+      }
+      await c.query(`SELECT setval(pg_get_serial_sequence('${t}', 'id'), COALESCE((SELECT MAX(id) FROM ${t}), 0) + 1, false)`);
+      console.log(`copia: ${t} ${rows.length} filas`);
+    }
+    await c.query('COMMIT');
+    return true;
+  } catch (e) { await c.query('ROLLBACK'); throw e; }
+  finally { c.release(); await src.end(); }
 }
 
 const activeStaff = async db => (await db.query('SELECT COUNT(*)::int n FROM employees WHERE active = 1')).rows[0].n;
