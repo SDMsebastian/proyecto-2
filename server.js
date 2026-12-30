@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { openDb, copyFrom, availability, createBooking, getBooking, listBookings, assignEmployee, deleteEmployee, slotPassed, SLOTS, STATUSES } from './db.js';
 import { hashPassword, checkPassword, makeSession, readSession, passStamp, DUMMY_HASH, cookieOpts, rateLimit, securityHeaders } from './security.js';
-import { notifyCustomer, notifyAdmin, sendReminders, sendEmail, googleReviews, waLink, messages, ampm } from './notify.js';
+import { notifyCustomer, notifyAdmin, sendReminders, sendBackup, sendEmail, googleReviews, waLink, messages, ampm } from './notify.js';
 import { toXlsx } from './xlsx.js';
 
 const PROPERTY_TYPES = ['residencial', 'airbnb', 'oficina', 'comercio', 'area_publica'];
@@ -246,8 +246,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.log(`Administrador ${process.env.ADMIN_USER} creado.`);
     await seedStaff(db); // first start only: a team the owner deleted must not come back
   }
-  setInterval(() => sendReminders(db).catch(console.error), 3600e3);
-  sendReminders(db).catch(console.error);
+  const hourly = () => { sendReminders(db).catch(console.error); sendBackup(db).catch(console.error); };
+  setInterval(hourly, 3600e3);
+  hourly();
   const port = Number(process.env.PORT || 3000);
   createApp(db).listen(port, () => console.log(`A&C Aura Cleaning en http://localhost:${port}`));
 }
